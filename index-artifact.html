@@ -28,6 +28,78 @@
     padding: 20px;
   }
 
+  body.shake { animation: bodyShake 0.6s ease-in-out; }
+  @keyframes bodyShake {
+    0%, 100% { transform: translate(0,0); }
+    10% { transform: translate(-8px, -6px) rotate(-0.5deg); }
+    20% { transform: translate(10px, 8px) rotate(0.6deg); }
+    30% { transform: translate(-12px, 4px) rotate(-0.4deg); }
+    40% { transform: translate(8px, -10px) rotate(0.3deg); }
+    50% { transform: translate(-6px, 6px) rotate(-0.2deg); }
+    60% { transform: translate(8px, -4px) rotate(0.2deg); }
+    70% { transform: translate(-4px, 4px) rotate(-0.1deg); }
+    80% { transform: translate(4px, -2px) rotate(0.1deg); }
+    90% { transform: translate(-2px, 1px); }
+  }
+
+  /* Fireworks canvas — sits above background, below content */
+  #fireworks {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 2;
+    pointer-events: none;
+  }
+
+  /* Flying tennis balls (cross-screen) */
+  .fly-ball {
+    position: fixed;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #f0ff5e, #b8d100 70%, #8a9d00);
+    box-shadow:
+      inset -3px -3px 6px rgba(0,0,0,0.3),
+      0 0 20px rgba(240, 255, 94, 0.6),
+      0 4px 12px rgba(0,0,0,0.4);
+    z-index: 3;
+    pointer-events: none;
+    will-change: transform;
+  }
+  .fly-ball::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 50% 0%, transparent 35%, rgba(255,255,255,0.7) 36%, rgba(255,255,255,0.7) 38%, transparent 39%),
+      radial-gradient(circle at 50% 100%, transparent 35%, rgba(255,255,255,0.7) 36%, rgba(255,255,255,0.7) 38%, transparent 39%);
+  }
+  .fly-ball .trail {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 80px;
+    height: 4px;
+    margin-top: -2px;
+    background: linear-gradient(90deg, transparent, rgba(240, 255, 94, 0.7));
+    filter: blur(2px);
+    transform-origin: 100% 50%;
+    transform: translateX(-100%);
+  }
+
+  /* Floating emoji bursts */
+  .emoji-pop {
+    position: fixed;
+    font-size: 32px;
+    z-index: 3;
+    pointer-events: none;
+    will-change: transform, opacity;
+    text-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    user-select: none;
+  }
+
   /* ---------- Floating tennis balls ---------- */
   .ball {
     position: fixed;
@@ -75,6 +147,37 @@
     text-align: center;
     max-width: 900px;
     width: 100%;
+  }
+
+  /* BOOM expression text */
+  .boom {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%) scale(0);
+    font-family: 'Brush Script MT', 'Lucida Handwriting', cursive;
+    font-weight: 900;
+    font-size: clamp(70px, 16vw, 200px);
+    color: #ffd166;
+    text-shadow:
+      0 0 20px #ff7e5f,
+      0 0 40px #ff4e8a,
+      0 0 80px #ff4e8a,
+      4px 4px 0 #d63384;
+    -webkit-text-stroke: 3px #fff;
+    z-index: 60;
+    pointer-events: none;
+    letter-spacing: 4px;
+  }
+  .boom.show {
+    animation: boomPop 1.3s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  }
+  @keyframes boomPop {
+    0% { transform: translate(-50%, -50%) scale(0) rotate(-30deg); opacity: 0; }
+    40% { transform: translate(-50%, -50%) scale(1.4) rotate(8deg); opacity: 1; }
+    60% { transform: translate(-50%, -50%) scale(1) rotate(-4deg); }
+    80% { transform: translate(-50%, -50%) scale(1.1) rotate(0); }
+    100% { transform: translate(-50%, -50%) scale(0.7) rotate(0); opacity: 0; }
   }
 
   /* ---------- Greeting ---------- */
@@ -507,13 +610,19 @@
 </head>
 <body>
 
-<!-- Floating tennis balls -->
+<!-- Fireworks canvas -->
+<canvas id="fireworks"></canvas>
+
+<!-- Floating tennis balls (ambient hover) -->
 <div class="ball" style="top: 12%; left: 8%; animation: floatBall 9s ease-in-out infinite;"></div>
 <div class="ball" style="top: 22%; right: 10%; animation: floatBall 11s ease-in-out infinite 1s;"></div>
 <div class="ball" style="bottom: 18%; left: 12%; animation: floatBall 10s ease-in-out infinite 2s;"></div>
 <div class="ball" style="bottom: 25%; right: 6%; animation: floatBall 12s ease-in-out infinite 0.5s;"></div>
 <div class="ball" style="top: 50%; left: 4%; animation: floatBall 13s ease-in-out infinite 1.5s;"></div>
 <div class="ball" style="top: 60%; right: 4%; animation: floatBall 14s ease-in-out infinite 2.5s;"></div>
+
+<!-- BOOM expression -->
+<div class="boom" id="boom">BOOM!</div>
 
 <main class="stage">
   <div class="greeting">
@@ -570,20 +679,24 @@
   const giftArea = document.getElementById('giftArea');
   const overlay = document.getElementById('certOverlay');
   const closeBtn = document.getElementById('closeCert');
+  const boomEl = document.getElementById('boom');
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const COLORS = ['#ffd166', '#ff7e5f', '#ff4e8a', '#06d6a0', '#118ab2', '#f0ff5e', '#ec4899'];
+  const COLORS = ['#ffd166', '#ff7e5f', '#ff4e8a', '#06d6a0', '#118ab2', '#f0ff5e', '#ec4899', '#a78bfa'];
+  const EMOJIS = ['🎾', '🎉', '🎁', '🎂', '⭐', '🏆', '🥳', '✨', '🎊', '💫'];
 
+  /* ====== CONFETTI ====== */
   function spawnConfetti(count = 120) {
     const frag = document.createDocumentFragment();
     for (let i = 0; i < count; i++) {
       const c = document.createElement('div');
       c.className = 'confetti';
       const left = Math.random() * 100;
-      const dx = (Math.random() - 0.5) * 300;
+      const dx = (Math.random() - 0.5) * 400;
       const rot = (Math.random() * 720 - 360) + 'deg';
-      const dur = (2.8 + Math.random() * 2.4).toFixed(2);
+      const dur = (2.6 + Math.random() * 2.6).toFixed(2);
       const delay = (Math.random() * 0.6).toFixed(2);
-      const size = 6 + Math.random() * 8;
+      const size = 6 + Math.random() * 10;
       c.style.left = left + 'vw';
       c.style.width = size + 'px';
       c.style.height = (size * 1.4) + 'px';
@@ -598,22 +711,256 @@
     document.body.appendChild(frag);
   }
 
+  /* ====== FIREWORKS (canvas) ====== */
+  const canvas = document.getElementById('fireworks');
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0, dpr = window.devicePixelRatio || 1;
+  function resize() {
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * dpr; canvas.height = H * dpr;
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  const particles = [];
+  const FW_COLORS = [
+    [255, 209, 102], [255, 126, 95], [255, 78, 138],
+    [6, 214, 160], [167, 139, 250], [240, 255, 94], [236, 72, 153], [56, 189, 248]
+  ];
+
+  function burst(x, y, opts = {}) {
+    const count = opts.count || (40 + Math.floor(Math.random() * 30));
+    const baseColor = opts.color || FW_COLORS[Math.floor(Math.random() * FW_COLORS.length)];
+    const power = opts.power || (4 + Math.random() * 3);
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + Math.random() * 0.2;
+      const v = power * (0.6 + Math.random() * 0.6);
+      particles.push({
+        x, y,
+        vx: Math.cos(a) * v,
+        vy: Math.sin(a) * v,
+        life: 1,
+        decay: 0.012 + Math.random() * 0.012,
+        color: baseColor,
+        size: 2 + Math.random() * 2.5,
+        gravity: 0.05 + Math.random() * 0.04,
+        sparkle: Math.random() > 0.6
+      });
+    }
+  }
+
+  // rocket trail before burst
+  function launchRocket(targetX, targetY, opts) {
+    const startX = targetX + (Math.random() - 0.5) * 60;
+    const startY = H + 20;
+    const dx = targetX - startX;
+    const dy = targetY - startY;
+    const dist = Math.hypot(dx, dy);
+    const speed = 9;
+    const vx = (dx / dist) * speed;
+    const vy = (dy / dist) * speed;
+    particles.push({
+      x: startX, y: startY, vx, vy,
+      life: 1, decay: 0,
+      color: [255, 240, 180],
+      size: 2.5,
+      gravity: 0,
+      rocket: true,
+      targetY,
+      onArrive: opts
+    });
+  }
+
+  function tick() {
+    ctx.fillStyle = 'rgba(15, 8, 32, 0.18)';
+    ctx.fillRect(0, 0, W, H);
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx; p.y += p.vy;
+      if (p.rocket) {
+        // sparkle trail
+        for (let t = 0; t < 3; t++) {
+          particles.push({
+            x: p.x + (Math.random() - 0.5) * 3,
+            y: p.y + (Math.random() - 0.5) * 3,
+            vx: (Math.random() - 0.5) * 0.5,
+            vy: 0.5 + Math.random() * 0.6,
+            life: 0.6, decay: 0.05,
+            color: [255, 230, 140],
+            size: 1.2 + Math.random(),
+            gravity: 0.02,
+            sparkle: true
+          });
+        }
+        if (p.y <= p.targetY) {
+          burst(p.x, p.y, p.onArrive || {});
+          particles.splice(i, 1);
+          continue;
+        }
+      } else {
+        p.vy += p.gravity;
+        p.vx *= 0.99;
+        p.life -= p.decay;
+        if (p.life <= 0) { particles.splice(i, 1); continue; }
+      }
+      const alpha = p.rocket ? 1 : p.life;
+      const flicker = p.sparkle ? (0.5 + Math.random() * 0.5) : 1;
+      const [r, g, b] = p.color;
+      ctx.beginPath();
+      ctx.fillStyle = `rgba(${r},${g},${b},${alpha * flicker})`;
+      ctx.shadowColor = `rgba(${r},${g},${b},${alpha})`;
+      ctx.shadowBlur = 12;
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+    requestAnimationFrame(tick);
+  }
+  tick();
+
+  function ambientFireworks() {
+    if (reduced) return;
+    const x = 80 + Math.random() * (W - 160);
+    const y = 80 + Math.random() * (H * 0.5);
+    launchRocket(x, y);
+    const next = 1500 + Math.random() * 2200;
+    setTimeout(ambientFireworks, next);
+  }
+  setTimeout(ambientFireworks, 800);
+
+  function fireworksFinale() {
+    const positions = [
+      [W * 0.2, H * 0.3], [W * 0.5, H * 0.2], [W * 0.8, H * 0.3],
+      [W * 0.3, H * 0.45], [W * 0.7, H * 0.45], [W * 0.5, H * 0.35]
+    ];
+    positions.forEach((pos, i) => {
+      setTimeout(() => launchRocket(pos[0], pos[1], { count: 70, power: 6 }), i * 180);
+    });
+    // immediate big burst at center too
+    setTimeout(() => burst(W / 2, H / 2, { count: 100, power: 7 }), 200);
+  }
+
+  /* ====== FLYING TENNIS BALLS ====== */
+  function flyTennisBall(opts = {}) {
+    const ball = document.createElement('div');
+    ball.className = 'fly-ball';
+    const trail = document.createElement('div');
+    trail.className = 'trail';
+    ball.appendChild(trail);
+    document.body.appendChild(ball);
+
+    const fromLeft = Math.random() > 0.5;
+    const startX = fromLeft ? -50 : W + 50;
+    const startY = 60 + Math.random() * (H - 200);
+    const endX = fromLeft ? W + 50 : -50;
+    const endY = 60 + Math.random() * (H - 200);
+    const dur = (2400 + Math.random() * 1800) | 0;
+    const angle = Math.atan2(endY - startY, endX - startX) * 180 / Math.PI;
+    trail.style.transform = `translateX(-100%) rotate(${fromLeft ? 180 : 0}deg)`;
+    ball.style.left = '0px';
+    ball.style.top = '0px';
+    ball.animate(
+      [
+        { transform: `translate(${startX}px, ${startY}px) rotate(0deg)` },
+        { transform: `translate(${(startX + endX) / 2}px, ${Math.min(startY, endY) - 80}px) rotate(720deg)`, offset: 0.5 },
+        { transform: `translate(${endX}px, ${endY}px) rotate(1440deg)` }
+      ],
+      { duration: dur, easing: 'cubic-bezier(0.4, 0, 0.6, 1)' }
+    ).onfinish = () => ball.remove();
+  }
+
+  function ambientFlyingBalls() {
+    if (reduced) return;
+    flyTennisBall();
+    setTimeout(ambientFlyingBalls, 1800 + Math.random() * 2200);
+  }
+  setTimeout(ambientFlyingBalls, 1500);
+
+  /* ====== EMOJI POPS ====== */
+  function popEmojis(x, y, count = 20) {
+    for (let i = 0; i < count; i++) {
+      const e = document.createElement('div');
+      e.className = 'emoji-pop';
+      e.textContent = EMOJIS[Math.floor(Math.random() * EMOJIS.length)];
+      e.style.left = x + 'px';
+      e.style.top = y + 'px';
+      const a = Math.random() * Math.PI * 2;
+      const dist = 200 + Math.random() * 300;
+      const dx = Math.cos(a) * dist;
+      const dy = Math.sin(a) * dist - 100;
+      const rot = (Math.random() - 0.5) * 720;
+      const size = 28 + Math.random() * 28;
+      e.style.fontSize = size + 'px';
+      document.body.appendChild(e);
+      e.animate(
+        [
+          { transform: 'translate(-50%, -50%) scale(0) rotate(0)', opacity: 0 },
+          { transform: `translate(calc(-50% + ${dx * 0.3}px), calc(-50% + ${dy * 0.3}px)) scale(1.4) rotate(${rot * 0.4}deg)`, opacity: 1, offset: 0.2 },
+          { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy + 200}px)) scale(0.9) rotate(${rot}deg)`, opacity: 0 }
+        ],
+        { duration: 2200 + Math.random() * 800, easing: 'cubic-bezier(0.25, 0.46, 0.45, 0.94)' }
+      ).onfinish = () => e.remove();
+    }
+  }
+
+  function ambientEmojiPops() {
+    if (reduced) return;
+    const x = 100 + Math.random() * (W - 200);
+    const y = 100 + Math.random() * (H * 0.4);
+    popEmojis(x, y, 4 + Math.floor(Math.random() * 4));
+    setTimeout(ambientEmojiPops, 2500 + Math.random() * 2500);
+  }
+  setTimeout(ambientEmojiPops, 2000);
+
+  /* ====== GIFT OPEN ====== */
   let opened = false;
   function openGift() {
     if (opened) return;
     opened = true;
     giftArea.classList.add('opened');
-    spawnConfetti(150);
-    setTimeout(() => spawnConfetti(80), 700);
+
+    // BOOM
+    boomEl.classList.add('show');
+    setTimeout(() => boomEl.classList.remove('show'), 1300);
+
+    // shake
+    document.body.classList.add('shake');
+    setTimeout(() => document.body.classList.remove('shake'), 600);
+
+    // explosion: many emojis from gift center
+    const rect = giftArea.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    popEmojis(cx, cy, 35);
+
+    // confetti waves
+    spawnConfetti(180);
+    setTimeout(() => spawnConfetti(120), 500);
+    setTimeout(() => spawnConfetti(80), 1100);
+
+    // fireworks finale
+    fireworksFinale();
+    setTimeout(fireworksFinale, 700);
+
+    // flying balls burst
+    for (let i = 0; i < 8; i++) {
+      setTimeout(flyTennisBall, i * 120);
+    }
+
+    // certificate reveal
     setTimeout(() => {
       overlay.classList.add('show');
       overlay.setAttribute('aria-hidden', 'false');
-    }, 1400);
+    }, 1500);
   }
 
   function closeCert() {
     overlay.classList.remove('show');
     overlay.setAttribute('aria-hidden', 'true');
+    // little farewell burst
+    burst(W / 2, H / 2, { count: 50, power: 5 });
   }
 
   giftArea.addEventListener('click', openGift);
@@ -630,6 +977,14 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && overlay.classList.contains('show')) closeCert();
   });
+
+  // Initial welcome burst on load
+  if (!reduced) {
+    setTimeout(() => {
+      launchRocket(W * 0.3, H * 0.3, { count: 60, power: 5 });
+      setTimeout(() => launchRocket(W * 0.7, H * 0.3, { count: 60, power: 5 }), 300);
+    }, 600);
+  }
 })();
 </script>
 </body>
